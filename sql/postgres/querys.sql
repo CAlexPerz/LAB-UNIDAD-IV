@@ -1,38 +1,197 @@
-CREATE TABLE Ventas (
-id SERIAL PRIMARY KEY,
-idcliente INT NOT NULL,
-fecha_venta DATE NOT NULL,
-importe NUMERIC(10, 2) NOT NULL,
-estado VARCHAR(15) NOT NULL CHECK (estado IN ('Pagada', 'Pendiente')),
-ciudad VARCHAR(30) NOT NULL CHECK (ciudad IN ('Culiacan', 'Los Mochis', 'Guasave', 'Guamuchil', 'Mazatlan')));
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT *
+FROM ventas
+WHERE EXTRACT(YEAR FROM fecha_venta) = 2025
+AND EXTRACT(MONTH FROM fecha_venta) = 1;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, idcliente, fecha_venta, importe
+FROM ventas
+WHERE fecha_venta >= DATE '2025-01-01'
+AND fecha_venta < DATE '2025-02-01';
+
+ANALYZE ventas;
 
 select * from ventas;
 
-INSERT INTO Ventas (idcliente, fecha_venta, importe, estado, ciudad)
-SELECT
-floor(random() * 2000 + 1)::INT,
-DATE '2025-01-01' + floor(random() * 699)::INT,
-round((random() * 14950 + 50)::NUMERIC, 2),
-(ARRAY['Pagada', 'Pendiente']) [floor(random() * 2 + 1)::INT],
-(ARRAY['Culiacan', 'Los Mochis', 'Guasave', 'Guamuchil', 'Mazatlan'])
-[floor(random() * 5 + 1)::INT]
-FROM generate_series(1, 50000);
 
-SELECT ciudad, COUNT(*) AS total_ventas FROM ventas GROUP BY ciudad;
+CREATE INDEX idx_ventas_cliente ON ventas(idcliente);
 
-INSERT INTO ventas (idcliente, fecha_venta, importe, estado, ciudad) VALUES
-(101, DATE '2026-01-10', 850.00, 'Pagada', 'Culiacan'),
-(102, DATE '2026-01-11', 320.50, 'Pendiente', 'Mazatlan'),
-(101, DATE '2026-02-02', 1200.00, 'Pagada', 'Culiacan');
+CREATE INDEX idx_ventas_estado_fecha ON ventas(estado, fecha_venta);
+
+CREATE INDEX idx_ventas_cliente ON ventas (idcliente);
 
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM ventas WHERE idcliente = 101;
+SELECT id, idcliente, fecha_venta, importe
+FROM ventas
+WHERE idcliente = 101;
 
-SELECT datname, xact_commit, xact_rollback, tup_inserted, tup_updated, tup_deleted
-FROM pg_stat_database WHERE datname = current_database();
 
-SELECT pid, usename, state, wait_event_type, wait_event, 
-query FROM pg_stat_activity WHERE datname = current_database();
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, idcliente, fecha_venta, importe
+FROM ventas
+WHERE estado = 'Pagada'
+  AND fecha_venta >= DATE '2026-01-01'
+  AND fecha_venta < DATE '2026-02-01';
 
-SELECT pg_size_pretty(pg_database_size(current_database()));
+CREATE TEMP TABLE ventas_prueba_43 AS
+SELECT * FROM ventas;
 
+BEGIN;
+
+EXPLAIN (ANALYZE, BUFFERS)
+INSERT INTO ventas_prueba_43
+    (id, idcliente, fecha_venta, importe, estado, ciudad)
+SELECT
+    (SELECT MAX(id) FROM ventas_prueba_43) + n,
+    3000 + n,
+    DATE '2026-03-01' + (n % 28),
+    100.00,
+    CASE WHEN n % 2 = 0 THEN 'Pagada' ELSE 'Pendiente' END,
+    'Culiacan'
+FROM generate_series(1, 1000) AS s(n);
+
+ROLLBACK;
+
+
+
+CREATE INDEX idx_prueba_cliente
+    ON ventas_prueba_43 (idcliente);
+
+CREATE INDEX idx_prueba_estado_fecha
+    ON ventas_prueba_43 (estado, fecha_venta);
+
+ANALYZE ventas_prueba_43;
+
+
+CREATE INDEX IF NOT EXISTS idx_prueba_cliente
+    ON ventas_prueba_43 (idcliente);
+
+CREATE INDEX IF NOT EXISTS idx_prueba_estado_fecha
+    ON ventas_prueba_43 (estado, fecha_venta);
+
+ANALYZE ventas_prueba_43;
+
+
+REINDEX INDEX idx_ventas_cliente;
+
+
+
+
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;
+SELECT * FROM ventas WHERE idcliente=101;
+COMMIT;
+
+SELECT pid, wait_event_type, wait_event, state, query
+FROM pg_stat_activity WHERE wait_event_type='Lock';
+
+
+BEGIN;
+SELECT id FROM ventas WHERE id = 1 FOR UPDATE;
+
+BEGIN;
+UPDATE ventas SET importe = importe + 1 WHERE id = 1;
+
+SELECT pid, wait_event_type, wait_event, state, query
+FROM pg_stat_activity
+WHERE datname = current_database()
+  AND wait_event_type = 'Lock';
+
+
+-- LABORATORIO 4.4 ADAPTADO A POSTGRESQL
+-- Ejecutar esta seccion en un Query Tool nuevo despues de cerrar cualquier
+-- transaccion pendiente de las pruebas de concurrencia.
+
+-- 16. Reutilizar el indice compuesto creado en 4.3 y probar filtro/orden.
+CREATE INDEX IF NOT EXISTS idx_ventas_estado_fecha
+    ON ventas (estado, fecha_venta);
+
+ANALYZE ventas;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT id, idcliente, fecha_venta, importe
+FROM ventas
+WHERE estado = 'Pagada'
+  AND fecha_venta >= DATE '2026-01-01'
+  AND fecha_venta < DATE '2026-02-01'
+ORDER BY fecha_venta DESC
+LIMIT 20;
+
+-- 17. Agregar ventas por cliente; equivalente relacional al pipeline.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT idcliente,
+       COUNT(*) AS cantidad_ventas,
+       SUM(importe) AS total_importe
+FROM ventas
+GROUP BY idcliente
+ORDER BY total_importe DESC
+LIMIT 10;
+
+-- 18. Comparar un modelo referenciado con uno desnormalizado.
+
+CREATE TEMP TABLE clientes_demo_44 AS
+SELECT DISTINCT
+       idcliente,
+       'Cliente ' || idcliente::TEXT AS nombre_cliente
+FROM ventas;
+
+ALTER TABLE clientes_demo_44
+    ADD PRIMARY KEY (idcliente);
+
+CREATE TEMP TABLE ventas_referenciadas_demo_44 AS
+SELECT id, idcliente, fecha_venta, estado, importe, ciudad
+FROM ventas;
+
+ALTER TABLE ventas_referenciadas_demo_44
+    ADD PRIMARY KEY (id);
+
+-- idcliente funciona como referencia a clientes_demo_44 en esta demostracion.
+-- En un esquema permanente se declararia ademas la FOREIGN KEY correspondiente.
+CREATE INDEX idx_ventas_ref_demo_cliente
+    ON ventas_referenciadas_demo_44 (idcliente);
+
+CREATE TEMP TABLE ventas_desnormalizadas_demo_44 AS
+SELECT v.id,
+       v.idcliente,
+       c.nombre_cliente,
+       v.fecha_venta,
+       v.estado,
+       v.importe,
+       v.ciudad
+FROM ventas AS v
+JOIN clientes_demo_44 AS c USING (idcliente);
+
+ALTER TABLE ventas_desnormalizadas_demo_44
+    ADD PRIMARY KEY (id);
+
+CREATE INDEX idx_ventas_desnorm_demo_cliente
+    ON ventas_desnormalizadas_demo_44 (idcliente);
+
+-- Consulta del modelo referenciado: requiere JOIN.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT c.nombre_cliente, v.fecha_venta, v.importe
+FROM ventas_referenciadas_demo_44 AS v
+JOIN clientes_demo_44 AS c USING (idcliente)
+WHERE v.idcliente = 101
+ORDER BY v.fecha_venta DESC;
+
+-- Consulta del modelo desnormalizado: nombre incluido en cada venta.
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT nombre_cliente, fecha_venta, importe
+FROM ventas_desnormalizadas_demo_44
+WHERE idcliente = 101
+ORDER BY fecha_venta DESC;
+--aqui
+ROLLBACK;
+
+BEGIN;
+SELECT id FROM ventas WHERE id = 1 FOR UPDATE;
+
+BEGIN;
+UPDATE ventas SET importe = importe + 1 WHERE id = 1;
+
+SELECT pid, wait_event_type, wait_event, state, query
+FROM pg_stat_activity
+WHERE datname = current_database()
+  AND wait_event_type = 'Lock';
