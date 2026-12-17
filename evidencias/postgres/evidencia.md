@@ -185,6 +185,8 @@ La consulta reescrita conserva las 2,308 filas coincidentes y la estimación de 
 
 Las capturas `act4-2-4-1.png` y `act4-2-4-2.png` muestran una búsqueda adicional para el 10 de enero de 2026, con 57 filas. Es un ejemplo válido de filtro por fecha y rango, pero no forma parte de la comparación mensual de enero de 2025 descrita arriba. La captura `act4-2-2.png` usa `estado = 'pagada'` en minúsculas, aunque la restricción de la tabla permite `Pagada`; su resultado de cero filas no se utiliza como prueba de una búsqueda exitosa.
 
+Las consultas finales se conservaron en [querys.sql](../../sql/postgres/querys.sql). El ejemplo de estado fue corregido para usar `Pagada`, y se añadieron la consulta de conteo de registros, la consulta parametrizada y el agregado por cliente.
+
 ---
 
 # 4.2.6 · Buenas prácticas de consulta desde aplicaciones
