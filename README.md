@@ -30,10 +30,6 @@ volumen Docker `practicaMongoData`. No se incluyen credenciales.
 
 ## Formato sugerido para registrar prácticas
 
-La tabla integra los datos efectivamente observados. Cuando una actividad no
-cuenta con una medición suficiente, se indica como pendiente o no capturada en
-lugar de estimarla.
-
 | Elemento | Registro del estudiante |
 |---|---|
 | Motor y versión | **PostgreSQL:** 19.0 sobre Ubuntu, pgAdmin 4. **MongoDB:** 8.0.40 en `mongo:8.0`; Database Tools 100.20.1. |
